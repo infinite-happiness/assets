@@ -39,6 +39,12 @@
       "title": "Free Website",
       "label": "Free Website",
       "description": "Host a website for projects, events and youtube based courses.",
+      "features": [
+        "No coding experience required",
+        "Customizable",
+        "No server required - free cloud hosting",
+        "You only take care of the content, and the domain name."
+      ],
       "url": "https://infinite-happiness.github.io/free-website",
       "icon": "https://infinite-happiness.github.io/assets/img/icons/",
       "published": false,
