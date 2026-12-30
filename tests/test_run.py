@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from run import validate_repository
+from run import _github_urls, validate_repository
 
 
 VALID_SVG = (
@@ -37,6 +37,27 @@ class ValidateRepositoryTests(unittest.TestCase):
 
     def tearDown(self):
         self.temporary_directory.cleanup()
+
+    def test_derives_github_repository_and_pages_urls_from_https_remote(self):
+        self.assertEqual(
+            _github_urls("https://github.com/infinite-happiness/assets.git"),
+            (
+                "https://github.com/infinite-happiness/assets",
+                "https://infinite-happiness.github.io/assets/",
+            ),
+        )
+
+    def test_derives_github_urls_from_ssh_remote(self):
+        self.assertEqual(
+            _github_urls("git@github.com:infinite-happiness/assets.git"),
+            (
+                "https://github.com/infinite-happiness/assets",
+                "https://infinite-happiness.github.io/assets/",
+            ),
+        )
+
+    def test_does_not_infer_github_pages_for_non_github_remote(self):
+        self.assertIsNone(_github_urls("https://example.com/owner/assets.git"))
 
     def test_accepts_valid_json_and_svg_with_existing_icon(self):
         self.assertEqual(validate_repository(self.root), ([], []))

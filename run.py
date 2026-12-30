@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -431,6 +432,34 @@ def _check_worktree_clean():
     return True
 
 
+def _github_urls(remote_url):
+    if "://" in remote_url:
+        parsed = urlsplit(remote_url)
+        if parsed.hostname is None or parsed.hostname.lower() != "github.com":
+            return None
+        path = parsed.path
+    else:
+        match = re.fullmatch(r"(?:[^@/]+@)?github\.com:(.+)", remote_url)
+        if match is None:
+            return None
+        path = match.group(1)
+
+    path = path.strip("/")
+    if path.endswith(".git"):
+        path = path[:-4]
+    parts = path.split("/")
+    if len(parts) != 2 or not all(parts):
+        return None
+
+    owner, repository = parts
+    repository_url = f"https://github.com/{owner}/{repository}"
+    if repository.lower() == f"{owner}.github.io".lower():
+        pages_url = f"https://{owner}.github.io/"
+    else:
+        pages_url = f"https://{owner}.github.io/{repository}/"
+    return repository_url, pages_url
+
+
 def _push_current_upstream():
     try:
         upstream = subprocess.run(
@@ -498,6 +527,41 @@ def _push_current_upstream():
             ),
             file=sys.stderr,
         )
+        return result.returncode
+
+    remote_url = subprocess.run(
+        ["git", "remote", "get-url", remote],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if remote_url.returncode:
+        message = remote_url.stderr.strip() or "could not read the Git remote URL"
+        print(
+            _paint(
+                f"Push succeeded, but GitHub links are unavailable: {message}",
+                "yellow",
+                stream=sys.stderr,
+            ),
+            file=sys.stderr,
+        )
+        return 0
+
+    urls = _github_urls(remote_url.stdout.strip())
+    if urls is None:
+        print(
+            _paint(
+                "Push succeeded, but the remote is not a recognizable GitHub URL; "
+                "could not determine GitHub links.",
+                "yellow",
+            )
+        )
+        return 0
+
+    repository_url, pages_url = urls
+    print(_paint(f"GitHub repository: {repository_url}", "cyan"))
+    print(_paint(f"GitHub Pages: {pages_url}", "cyan"))
     return result.returncode
 
 
