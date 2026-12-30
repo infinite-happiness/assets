@@ -373,14 +373,10 @@ def _enable_windows_terminal_sequences():
         kernel.SetConsoleMode(output_handle, mode.value | 0x0004)
 
 
-def _select_menu(prompt, items, initial_selection=0, context=()):
+def _select_menu(prompt, items, initial_selection=0):
     selection = initial_selection
     while True:
         sys.stdout.write("\x1b[2J\x1b[H")
-        for line in context:
-            print(_paint(line, "yellow"))
-        if context:
-            print()
         print(_paint(prompt, "bold"), "\n")
         for index, item in enumerate(items):
             marker = ">" if index == selection else " "
@@ -409,16 +405,14 @@ def select_action():
     ) or "Exit"
 
 
-def _confirm_deploy_with_warnings(warnings):
-    context = ["Validation warnings:"]
-    for warning in warnings:
-        context.extend(f"  - {line}" for line in warning.splitlines())
-    answer = _select_menu(
-        "Warnings were found. Deploy anyway?",
-        ("No - cancel deploy", "Yes - deploy anyway"),
-        context=context,
-    )
-    return answer == "Yes - deploy anyway"
+def _confirm_deploy_with_warnings():
+    print(_paint("Press Enter to deploy; Esc to cancel.", "yellow"))
+    while True:
+        key = _read_key()
+        if key == "enter":
+            return True
+        if key == "escape":
+            return False
 
 
 def _check_worktree_clean():
@@ -603,6 +597,8 @@ def main():
         return 0
 
     errors, warnings = validate_repository()
+    error_label = "error" if len(errors) == 1 else "errors"
+    warning_label = "warning" if len(warnings) == 1 else "warnings"
     if warnings:
         print(
             _paint(
@@ -614,16 +610,30 @@ def main():
         for warning in warnings:
             print(f"  - {_paint(warning, 'yellow')}")
     if errors:
-        print(_paint("Validation failed:", "red", "bold"))
         for error in errors:
             print(f"  - {_paint(error, 'yellow')}")
+        print(
+            _paint(
+                f"Validation failed: {len(errors)} {error_label} and "
+                f"{len(warnings)} {warning_label}.",
+                "red",
+                "bold",
+            )
+        )
         return 1
-    result = "Validation passed with warnings." if warnings else "Validation passed."
-    print(_paint(result, "green", "bold"))
+
+    print(
+        _paint(
+            f"Validation passed: {len(errors)} {error_label} and "
+            f"{len(warnings)} {warning_label}.",
+            "green",
+            "bold",
+        )
+    )
 
     if action == "Validate only":
         return 0
-    if warnings and not _confirm_deploy_with_warnings(warnings):
+    if warnings and not _confirm_deploy_with_warnings():
         print(_paint("Deployment cancelled.", "yellow", "bold"))
         return 0
     if not _check_worktree_clean():

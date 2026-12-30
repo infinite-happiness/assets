@@ -4,6 +4,7 @@
 
 - Do not make implementation decisions on the user's behalf. Explain the proposed approach and ask whether it is wanted before writing changes to disk, especially for time-consuming work.
 - If a requirement is unclear, stop and ask a clarifying question before writing code.
+- Do not edit `AGENTS.md` unless the user explicitly approves updating it.
 - Change only what the user asked for. Point out worthwhile adjacent improvements separately and ask before including them.
 - If you find dead code or bugs outside the requested change, tell the user; do not silently expand the scope to fix them.
 - Before filesystem-extension work in a different folder, tell the user which folder has been in use so far. Read efficiently: prefer targeted searches and relevant ranges over dumping large files.
@@ -20,7 +21,8 @@
 - Keep `run.py` as the cross-platform, no-argument entry point. Its menu uses arrow keys and Enter; don't introduce required command-line arguments or OS-specific script folders without a clear need.
 - The deploy workflow validates first, checks the Git worktree, then pushes the current commit to the configured upstream. Do not create commits automatically.
 - Ask before changing or assuming deployment behavior beyond the configured `git push`.
-- Warnings must remain visible while asking whether to deploy, with cancellation as the safe default. Never deploy with warnings unless the user confirms.
+- Show warnings before the deploy pause. Require Enter to confirm deployment when warnings exist; Ctrl+C cancels.
+- Put error and warning totals in the final validation summary at the bottom. Show a green summary on success.
 - Preserve `Ctrl+C` cancellation behavior.
 - After a successful push, show the GitHub repository and GitHub Pages URLs.
 
