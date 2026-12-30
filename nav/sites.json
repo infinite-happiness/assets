@@ -17,6 +17,17 @@
       "title": "Multilingual Translation",
       "label": "Translation",
       "description": "Free, open-source tool for translating books and long texts between many languages, with AI prompts you copy into the chatbot of your choice.",
+      "features": [
+        "Free and open source",
+        "No login required",
+        "Fast, high-quality translation from and to numerous languages",
+        "Collaboration",
+        "Search all translations to see how words were translated before",
+        "Dictionary, automatic language detection and language-specific grammar",
+        "Glossary (using only Sanskrit words mentioned in a book)",
+        "Automatic e-book creation",
+        "Audiobook creation"
+      ],
       "url": "https://infinite-happiness.github.io/Multilingual-Translation",
       "icon": "https://infinite-happiness.github.io/assets/img/icons/multilingual-translation.svg",
       "published": true,
