@@ -39,7 +39,7 @@ class ValidateRepositoryTests(unittest.TestCase):
         self.temporary_directory.cleanup()
 
     def test_accepts_valid_json_and_svg_with_existing_icon(self):
-        self.assertEqual(validate_repository(self.root), [])
+        self.assertEqual(validate_repository(self.root), ([], []))
 
     def test_reports_duplicate_site_ids_and_missing_icon_asset(self):
         index = self.root / "nav" / "sites.json"
@@ -50,7 +50,7 @@ class ValidateRepositoryTests(unittest.TestCase):
         )
         index.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
-        errors = validate_repository(self.root)
+        errors, warnings = validate_repository(self.root)
 
         self.assertTrue(
             any(
@@ -61,14 +61,13 @@ class ValidateRepositoryTests(unittest.TestCase):
         )
         self.assertTrue(
             any(
-                "JSON nav/sites.json:"
-                in error
-                and "site 'test', $.sites[1].icon:" in error
+                "JSON nav/sites.json:" in warning
+                and "site 'test', $.sites[1].icon:" in warning
                 and "$.sites[1].icon: icon file does not exist"
-                in error
+                in warning
                 and '"icon": "https://infinite-happiness.github.io/assets/'
-                "img/icons/missing.svg" in error
-                for error in errors
+                "img/icons/missing.svg" in warning
+                for warning in warnings
             )
         )
 
@@ -80,19 +79,20 @@ class ValidateRepositoryTests(unittest.TestCase):
         )
         index.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
-        errors = validate_repository(self.root)
+        errors, warnings = validate_repository(self.root)
 
+        self.assertEqual(errors, [])
         self.assertTrue(
             any(
                 "JSON nav/sites.json:"
-                in error
-                and "site 'test', $.sites[0].icon:" in error
+                in warning
+                and "site 'test', $.sites[0].icon:" in warning
                 and "$.sites[0].icon: "
                 "icon URL points to a directory, not an image file"
-                in error
+                in warning
                 and '"icon": "https://infinite-happiness.github.io/assets/img/icons/"'
-                in error
-                for error in errors
+                in warning
+                for warning in warnings
             )
         )
 
@@ -102,7 +102,7 @@ class ValidateRepositoryTests(unittest.TestCase):
             encoding="utf-8",
         )
 
-        errors = validate_repository(self.root)
+        errors, _ = validate_repository(self.root)
 
         self.assertTrue(
             any(
@@ -118,7 +118,7 @@ class ValidateRepositoryTests(unittest.TestCase):
         data["sites"][0]["published"] = "yes"
         index.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
-        errors = validate_repository(self.root)
+        errors, _ = validate_repository(self.root)
 
         self.assertTrue(
             any(
@@ -136,7 +136,7 @@ class ValidateRepositoryTests(unittest.TestCase):
             encoding="utf-8",
         )
 
-        errors = validate_repository(self.root)
+        errors, _ = validate_repository(self.root)
 
         self.assertTrue(any("invalid SVG/XML" in error for error in errors))
 

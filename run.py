@@ -7,6 +7,13 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit
 
 
+ERRORS = [
+    "Invalid JSON syntax or site metadata, including required fields and unique IDs",
+    "Malformed SVG/XML or SVGs missing a valid root and dimensions or viewBox",
+]
+WARNINGS = [
+    "Icon URLs that point to directories or missing local image files; they do not block deploy",
+]
 ROOT = Path(__file__).resolve().parent
 SITE_INDEX = Path("nav") / "sites.json"
 PAGES_HOST = "infinite-happiness.github.io"
@@ -43,7 +50,7 @@ def _json_path(parts):
     return path
 
 
-def _add_json_error(errors, source, spans, parts, message, site_name=None):
+def _add_json_diagnostic(diagnostics, source, spans, parts, message, site_name=None):
     start, _ = spans.get(tuple(parts), (0, 0))
     line_number = source.count("\n", 0, start) + 1
     lines = source.splitlines()
@@ -51,7 +58,7 @@ def _add_json_error(errors, source, spans, parts, message, site_name=None):
     location = _json_path(parts)
     if site_name is not None:
         location = f"{site_name}, {location}"
-    errors.append(
+    diagnostics.append(
         f"JSON {SITE_INDEX.as_posix()}:{line_number} at "
         f"{location}: {message}\n    {code}"
     )
@@ -115,7 +122,7 @@ def _json_value_spans(source):
 
 
 def _check_icon_reference(icon, root):
-    errors = []
+    warnings = []
     try:
         parsed = urlsplit(icon)
         hostname = parsed.hostname
@@ -125,7 +132,7 @@ def _check_icon_reference(icon, root):
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
             return ["icon must be an HTTP(S) URL or local path"]
         if hostname != PAGES_HOST or not parsed.path.startswith("/assets/"):
-            return errors
+            return warnings
         relative = parsed.path[len("/assets/"):]
     else:
         if parsed.netloc:
@@ -139,19 +146,19 @@ def _check_icon_reference(icon, root):
     except ValueError:
         return [f"icon path escapes the repository: {icon!r}"]
     if asset_path.is_dir():
-        errors.append(
+        warnings.append(
             f"icon URL points to a directory, not an image file: "
             f"{icon!r}. Set it to an SVG, WebP, or other image file URL."
         )
     elif not asset_path.is_file():
-        errors.append(
+        warnings.append(
             f"icon file does not exist: "
             f"{_relative_path(asset_path, root)} (from {icon!r})"
         )
-    return errors
+    return warnings
 
 
-def _validate_sites(root, errors):
+def _validate_sites(root, errors, warnings):
     path = root / SITE_INDEX
     try:
         source = path.read_text(encoding="utf-8")
@@ -170,20 +177,20 @@ def _validate_sites(root, errors):
     spans = _json_value_spans(source)
 
     if not isinstance(data, dict):
-        _add_json_error(errors, source, spans, (), "top-level value must be an object")
+        _add_json_diagnostic(errors, source, spans, (), "top-level value must be an object")
         return
     if type(data.get("version")) is not int or data["version"] != 1:
-        _add_json_error(errors, source, spans, ("version",), "expected 1")
+        _add_json_diagnostic(errors, source, spans, ("version",), "expected 1")
     sites = data.get("sites")
     if not isinstance(sites, list):
-        _add_json_error(errors, source, spans, ("sites",), "expected an array")
+        _add_json_diagnostic(errors, source, spans, ("sites",), "expected an array")
         return
 
     required_strings = ("id", "title", "label", "description", "url", "icon")
     seen_ids = set()
     for index, site in enumerate(sites):
         if not isinstance(site, dict):
-            _add_json_error(
+            _add_json_diagnostic(
                 errors, source, spans, ("sites", index), "expected an object"
             )
             continue
@@ -197,7 +204,7 @@ def _validate_sites(root, errors):
         for field in required_strings:
             value = site.get(field)
             if not isinstance(value, str) or not value.strip():
-                _add_json_error(
+                _add_json_diagnostic(
                     errors,
                     source,
                     spans,
@@ -208,7 +215,7 @@ def _validate_sites(root, errors):
 
         if isinstance(site_id, str) and site_id:
             if site_id in seen_ids:
-                _add_json_error(
+                _add_json_diagnostic(
                     errors,
                     source,
                     spans,
@@ -232,7 +239,7 @@ def _validate_sites(root, errors):
                     except ValueError:
                         valid_url = False
                     if not valid_url:
-                        _add_json_error(
+                        _add_json_diagnostic(
                             errors,
                             source,
                             spans,
@@ -242,8 +249,8 @@ def _validate_sites(root, errors):
                         )
                 else:
                     for message in _check_icon_reference(value, root):
-                        _add_json_error(
-                            errors,
+                        _add_json_diagnostic(
+                            warnings,
                             source,
                             spans,
                             ("sites", index, "icon"),
@@ -252,7 +259,7 @@ def _validate_sites(root, errors):
                         )
 
         if not isinstance(site.get("published"), bool):
-            _add_json_error(
+            _add_json_diagnostic(
                 errors,
                 source,
                 spans,
@@ -263,7 +270,7 @@ def _validate_sites(root, errors):
         if not isinstance(site.get("tags"), list) or not all(
             isinstance(item, str) for item in site.get("tags", [])
         ):
-            _add_json_error(
+            _add_json_diagnostic(
                 errors,
                 source,
                 spans,
@@ -275,7 +282,7 @@ def _validate_sites(root, errors):
             not isinstance(site["features"], list)
             or not all(isinstance(item, str) for item in site["features"])
         ):
-            _add_json_error(
+            _add_json_diagnostic(
                 errors,
                 source,
                 spans,
@@ -307,9 +314,10 @@ def _validate_svgs(root, errors):
 
 def validate_repository(root=ROOT):
     errors = []
-    _validate_sites(root, errors)
+    warnings = []
+    _validate_sites(root, errors, warnings)
     _validate_svgs(root, errors)
-    return errors
+    return errors, warnings
 
 
 def _read_key():
@@ -503,13 +511,18 @@ def main():
     if action == "Exit":
         return 0
 
-    errors = validate_repository()
+    errors, warnings = validate_repository()
+    if warnings:
+        print(_paint("Validation warnings (do not block deploy):", "yellow", "bold"))
+        for warning in warnings:
+            print(f"  - {_paint(warning, 'yellow')}")
     if errors:
         print(_paint("Validation failed:", "red", "bold"))
         for error in errors:
             print(f"  - {_paint(error, 'yellow')}")
         return 1
-    print(_paint("Validation passed.", "green", "bold"))
+    result = "Validation passed with warnings." if warnings else "Validation passed."
+    print(_paint(result, "green", "bold"))
 
     if action == "Validate only":
         return 0
