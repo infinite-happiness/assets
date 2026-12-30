@@ -13,7 +13,7 @@ ERRORS = [
     "Malformed SVG/XML or SVGs missing a valid root and dimensions or viewBox",
 ]
 WARNINGS = [
-    "Icon URLs that point to directories or missing local image files; they do not block deploy",
+    "Icon URLs that point to directories or missing local image files; deployment requires confirmation",
 ]
 ROOT = Path(__file__).resolve().parent
 SITE_INDEX = Path("nav") / "sites.json"
@@ -326,6 +326,8 @@ def _read_key():
         import msvcrt
 
         key = msvcrt.getwch()
+        if key == "\x03":
+            raise KeyboardInterrupt
         if key in ("\x00", "\xe0"):
             return {"H": "up", "P": "down"}.get(msvcrt.getwch(), "")
         return {"\r": "enter", "\x1b": "escape"}.get(key, "")
@@ -339,6 +341,8 @@ def _read_key():
     try:
         tty.setraw(descriptor)
         key = sys.stdin.read(1)
+        if key == "\x03":
+            raise KeyboardInterrupt
         if key != "\x1b":
             return {"\r": "enter", "\n": "enter"}.get(key, "")
         if not select.select([sys.stdin], [], [], 0.1)[0]:
@@ -369,15 +373,16 @@ def _enable_windows_terminal_sequences():
         kernel.SetConsoleMode(output_handle, mode.value | 0x0004)
 
 
-def select_action():
-    if not sys.stdin.isatty() or not sys.stdout.isatty():
-        raise RuntimeError("Run this command in an interactive terminal.")
-    _enable_windows_terminal_sequences()
-    selection = 0
+def _select_menu(prompt, items, initial_selection=0, context=()):
+    selection = initial_selection
     while True:
         sys.stdout.write("\x1b[2J\x1b[H")
-        print(_paint("Repository workflow (use arrow keys, then Enter):", "bold"), "\n")
-        for index, item in enumerate(MENU_ITEMS):
+        for line in context:
+            print(_paint(line, "yellow"))
+        if context:
+            print()
+        print(_paint(prompt, "bold"), "\n")
+        for index, item in enumerate(items):
             marker = ">" if index == selection else " "
             line = f" {marker} {item}"
             print(_paint(line, "cyan", "bold") if index == selection else line)
@@ -385,13 +390,35 @@ def select_action():
 
         key = _read_key()
         if key == "up":
-            selection = (selection - 1) % len(MENU_ITEMS)
+            selection = (selection - 1) % len(items)
         elif key == "down":
-            selection = (selection + 1) % len(MENU_ITEMS)
+            selection = (selection + 1) % len(items)
         elif key == "enter":
-            return MENU_ITEMS[selection]
+            return items[selection]
         elif key == "escape":
-            return "Exit"
+            return None
+
+
+def select_action():
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        raise RuntimeError("Run this command in an interactive terminal.")
+    _enable_windows_terminal_sequences()
+    return _select_menu(
+        "Repository workflow (use arrow keys, then Enter):",
+        MENU_ITEMS,
+    ) or "Exit"
+
+
+def _confirm_deploy_with_warnings(warnings):
+    context = ["Validation warnings:"]
+    for warning in warnings:
+        context.extend(f"  - {line}" for line in warning.splitlines())
+    answer = _select_menu(
+        "Warnings were found. Deploy anyway?",
+        ("No - cancel deploy", "Yes - deploy anyway"),
+        context=context,
+    )
+    return answer == "Yes - deploy anyway"
 
 
 def _check_worktree_clean():
@@ -561,7 +588,7 @@ def _push_current_upstream():
 
     repository_url, pages_url = urls
     print(_paint(f"GitHub repository: {repository_url}", "cyan"))
-    print(_paint(f"GitHub Pages: {pages_url}", "cyan"))
+    #print(_paint(f"GitHub Page: {pages_url}", "cyan"))
     return result.returncode
 
 
@@ -577,7 +604,13 @@ def main():
 
     errors, warnings = validate_repository()
     if warnings:
-        print(_paint("Validation warnings (do not block deploy):", "yellow", "bold"))
+        print(
+            _paint(
+                "Validation warnings (confirmation required to deploy):",
+                "yellow",
+                "bold",
+            )
+        )
         for warning in warnings:
             print(f"  - {_paint(warning, 'yellow')}")
     if errors:
@@ -590,10 +623,21 @@ def main():
 
     if action == "Validate only":
         return 0
+    if warnings and not _confirm_deploy_with_warnings(warnings):
+        print(_paint("Deployment cancelled.", "yellow", "bold"))
+        return 0
     if not _check_worktree_clean():
         return 1
     return _push_current_upstream()
 
 
+def run():
+    try:
+        return main()
+    except KeyboardInterrupt:
+        print(_paint("\nInterrupted (Ctrl+C).", "yellow"), file=sys.stderr)
+        return 130
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(run())

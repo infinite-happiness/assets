@@ -1,9 +1,12 @@
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stderr
+from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
-from run import _github_urls, validate_repository
+from run import _github_urls, main, run, validate_repository
 
 
 VALID_SVG = (
@@ -160,6 +163,49 @@ class ValidateRepositoryTests(unittest.TestCase):
         errors, _ = validate_repository(self.root)
 
         self.assertTrue(any("invalid SVG/XML" in error for error in errors))
+
+
+class DeploymentWarningConfirmationTests(unittest.TestCase):
+    def test_declining_warning_confirmation_does_not_push(self):
+        with (
+            patch("run.select_action", return_value="Deploy"),
+            patch("run.validate_repository", return_value=([], ["icon warning"])),
+            patch("run._confirm_deploy_with_warnings", return_value=False) as confirm,
+            patch("run._check_worktree_clean") as check_worktree,
+            patch("run._push_current_upstream") as push,
+        ):
+            result = main()
+
+        self.assertEqual(result, 0)
+        confirm.assert_called_once_with(["icon warning"])
+        check_worktree.assert_not_called()
+        push.assert_not_called()
+
+    def test_confirming_warning_allows_deploy_flow(self):
+        with (
+            patch("run.select_action", return_value="Deploy"),
+            patch("run.validate_repository", return_value=([], ["icon warning"])),
+            patch("run._confirm_deploy_with_warnings", return_value=True) as confirm,
+            patch("run._check_worktree_clean", return_value=True) as check_worktree,
+            patch("run._push_current_upstream", return_value=0) as push,
+        ):
+            result = main()
+
+        self.assertEqual(result, 0)
+        confirm.assert_called_once_with(["icon warning"])
+        check_worktree.assert_called_once_with()
+        push.assert_called_once_with()
+
+
+class InterruptHandlingTests(unittest.TestCase):
+    def test_ctrl_c_exits_with_interrupt_status_without_traceback(self):
+        error_output = StringIO()
+        with patch("run.main", side_effect=KeyboardInterrupt):
+            with redirect_stderr(error_output):
+                result = run()
+
+        self.assertEqual(result, 130)
+        self.assertIn("Interrupted (Ctrl+C).", error_output.getvalue())
 
 
 if __name__ == "__main__":
